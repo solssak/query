@@ -40,8 +40,8 @@ Luckily, the fix for this is trivial. The value must be made trackable in the qu
 ```ts
 export function useUserProjects(userId: Ref<string>) {
   return useQuery({
-    queryKey: ['userProjects', userId],
-    queryFn: () => api.fetchUserProjects(userId.value),
+    queryKey: ['userProjects', userId] as const,
+    queryFn: ({ queryKey }) => api.fetchUserProjects(queryKey[1]),
   })
 }
 ```
@@ -58,6 +58,12 @@ const onChangeUser = (newUserId: string) => {
 In vue query any reactive properties within a query key are tracked for changes automatically. This allows vue-query to refetch data whenever the
 parameters for a given request change.
 
+### Reading Values in the Query Function
+
+Notice that the `queryFn` above reads the user ID from the `queryKey` it receives, not from the `ref`. Vue Query unwraps every `ref` in the key before it calls the `queryFn`, so `queryKey[1]` is always the ID of the query being fetched. `as const` keeps the key a tuple, so `queryKey[1]` is typed as a `string`.
+
+Reading the `ref` through a closure instead (`queryFn: () => api.fetchUserProjects(userId.value)`) can store data under the wrong key. All components that use the same key share one query in the cache, and that query keeps the `queryFn` it was given most recently. If that `queryFn` belongs to a component whose `userId` has changed since, a later refetch of the old key, for example after `invalidateQueries`, fetches the projects of the new user and stores them under the old key.
+
 ### Accounting for Non-Reactive Queries
 
 While far less likely, sometimes passing non-reactive variables is intentional. For example, some entities only need to be fetched once and don't need tracking, or we invalidate the query manually after a mutation instead.
@@ -72,8 +78,8 @@ We have to create an intermediate `ref` just to make the parameter type-compatib
 ```ts
 export function useUserProjects(userId: MaybeRef<string>) {
   return useQuery({
-    queryKey: ['userProjects', userId],
-    queryFn: () => api.fetchUserProjects(toValue(userId)),
+    queryKey: ['userProjects', userId] as const,
+    queryFn: ({ queryKey }) => api.fetchUserProjects(queryKey[1]),
   })
 }
 ```
@@ -148,8 +154,8 @@ the use of reactive values. This comes in handy in situations where you want to 
 ```ts
 export function useUserProjects(userId: MaybeRef<string>) {
   return useQuery({
-    queryKey: ['userProjects', userId],
-    queryFn: () => api.fetchUserProjects(toValue(userId)),
+    queryKey: ['userProjects', userId] as const,
+    queryFn: ({ queryKey }) => api.fetchUserProjects(queryKey[1]),
     enabled: () => toValue(userId) === activeUserId.value,
   })
 }
@@ -174,6 +180,7 @@ One implication of this design is that passing values from `useQuery` to a two-w
 - Every query option accepts refs, but only `queryKey` and `enabled` also accept reactive getters.
 - Pass query option that accept all three types of values in Vue: refs, plain values, and reactive getters.
 - If you expect a query to react to changes based on the values it consumes, ensure that the values are reactive. (i.e. pass in refs directly to the query, or use reactive getters)
+- Read the values a `queryFn` needs from the `queryKey` it receives, not from refs captured in a closure.
 - If you don't need a query to be reactive pass in a plain value.
 - For trivial derived state such as property access consider using a reactive getter in place of a `computed`.
 - Results from `useQuery` are always immutable.
